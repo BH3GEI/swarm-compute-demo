@@ -1,0 +1,16 @@
+Distributed applications are difficult not only to execute, but also to develop.
+This demo shows a native master coordinating browser-executable workers.
+The native master keeps file input and aggregation on the host side.
+The browser worker focuses on portable parallel computation.
+Opening multiple browser tabs simulates multiple workers joining the same job.
+This architecture separates native control from browser-side execution.
+The example application is document analysis over a local text corpus.
+The master reads the corpus, splits it into chunks, and publishes chunk metadata.
+Each browser worker executes the same Go WebAssembly function over different chunks.
+Workers never touch the local file directly because file input stays on the native side.
+The browser side is useful because it is portable and easy to recruit from user devices.
+The message flow is simple in this demo, but the same structure can sit on top of a queue.
+This separation makes the development flow easier to explain than a monolithic parallel program.
+The result panel aggregates word frequencies after all workers finish.
+In a larger system, the same master could coordinate many remote browser workers.
+This demo is intentionally small, but it already shows native control and browser-side execution.

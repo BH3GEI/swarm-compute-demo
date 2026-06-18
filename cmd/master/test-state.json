@@ -1,0 +1,51 @@
+{
+  "jobs": [
+    {
+      "id": "job-1781703141839149000",
+      "name": "test",
+      "rawText": "one\ntwo\nthree\n",
+      "chunkSize": 1,
+      "tasks": [
+        {
+          "id": "job-1781703141839149000-task-000",
+          "chunkIndex": 0,
+          "lines": [
+            "one"
+          ],
+          "status": "queued",
+          "attempts": 0,
+          "lineCount": 0,
+          "updatedAt": "2026-06-17T21:32:21.839286+08:00"
+        },
+        {
+          "id": "job-1781703141839149000-task-001",
+          "chunkIndex": 1,
+          "lines": [
+            "two"
+          ],
+          "status": "canceled",
+          "attempts": 0,
+          "lineCount": 0,
+          "updatedAt": "2026-06-17T21:32:21.83915+08:00"
+        },
+        {
+          "id": "job-1781703141839149000-task-002",
+          "chunkIndex": 2,
+          "lines": [
+            "three"
+          ],
+          "status": "canceled",
+          "attempts": 0,
+          "lineCount": 0,
+          "updatedAt": "2026-06-17T21:32:21.83915+08:00"
+        }
+      ],
+      "aggregated": {},
+      "workers": {},
+      "createdAt": "2026-06-17T21:32:21.839149+08:00",
+      "updatedAt": "2026-06-17T21:32:21.839286+08:00"
+    }
+  ],
+  "workers": null,
+  "updatedAt": "2026-06-17T21:32:21.839288+08:00"
+}

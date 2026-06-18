@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" fill="none">
+  <rect width="1200" height="640" rx="32" fill="#FCFBF7"/>
+  <rect x="60" y="64" width="320" height="240" rx="24" fill="#FFF7E8" stroke="#D8CFBE" stroke-width="2"/>
+  <text x="92" y="112" fill="#172321" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">Native Master (Go)</text>
+  <text x="92" y="162" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Reads local corpus</text>
+  <text x="92" y="198" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Splits work into chunks</text>
+  <text x="92" y="234" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Receives partial results</text>
+  <text x="92" y="270" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Aggregates final output</text>
+
+  <rect x="440" y="160" width="320" height="144" rx="24" fill="#ECF8F3" stroke="#D8CFBE" stroke-width="2"/>
+  <text x="475" y="214" fill="#172321" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">HTTP Message Flow</text>
+  <text x="475" y="258" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">/api/job and /api/result</text>
+
+  <rect x="820" y="64" width="320" height="240" rx="24" fill="#F2F7FF" stroke="#D8CFBE" stroke-width="2"/>
+  <text x="852" y="112" fill="#172321" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">Browser Workers</text>
+  <text x="852" y="162" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Load Go WebAssembly</text>
+  <text x="852" y="198" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Pull chunk metadata</text>
+  <text x="852" y="234" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Compute word counts</text>
+  <text x="852" y="270" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="22">Return partial results</text>
+
+  <rect x="100" y="396" width="1000" height="156" rx="24" fill="#FFFFFF" stroke="#D8CFBE" stroke-width="2"/>
+  <text x="136" y="446" fill="#172321" font-family="Helvetica, Arial, sans-serif" font-size="30" font-weight="700">Example Application</text>
+  <text x="136" y="492" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="24">
+    Document analysis over a local text corpus: native side keeps file I/O and orchestration,
+  </text>
+  <text x="136" y="528" fill="#52605A" font-family="Helvetica, Arial, sans-serif" font-size="24">
+    while browser-executable workers run portable parallel computation over independent chunks.
+  </text>
+
+  <path d="M380 184H440" stroke="#1E6F5C" stroke-width="6" stroke-linecap="round"/>
+  <path d="M760 184H820" stroke="#1E6F5C" stroke-width="6" stroke-linecap="round"/>
+  <path d="M440 244H380" stroke="#47A88F" stroke-width="6" stroke-linecap="round"/>
+  <path d="M820 244H760" stroke="#47A88F" stroke-width="6" stroke-linecap="round"/>
+
+  <circle cx="410" cy="184" r="10" fill="#1E6F5C"/>
+  <circle cx="790" cy="184" r="10" fill="#1E6F5C"/>
+  <circle cx="410" cy="244" r="10" fill="#47A88F"/>
+  <circle cx="790" cy="244" r="10" fill="#47A88F"/>
+
+  <text x="392" y="168" fill="#1E6F5C" font-family="Helvetica, Arial, sans-serif" font-size="18">jobs</text>
+  <text x="392" y="280" fill="#47A88F" font-family="Helvetica, Arial, sans-serif" font-size="18">results</text>
+</svg>

@@ -1,0 +1,10 @@
+bin/
+data/
+node_modules/
+test-results/
+web/dist/
+.env
+.DS_Store
+*.log
+.tmp-*
+

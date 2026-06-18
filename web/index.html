@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Swarm Compute</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg: #f4efe5;
+        --bg-accent: #dde8e2;
+        --panel: rgba(255, 252, 245, 0.9);
+        --panel-strong: #fffdf9;
+        --line: rgba(69, 89, 83, 0.16);
+        --line-strong: rgba(69, 89, 83, 0.28);
+        --ink: #16211f;
+        --muted: #5f6d68;
+        --green: #1f7a62;
+        --green-soft: #e8f6ef;
+        --blue: #2d659f;
+        --blue-soft: #e7f1fb;
+        --amber: #8b5a12;
+        --amber-soft: #fff2da;
+        --red: #a33f34;
+        --red-soft: #fce9e6;
+        --slate: #46605c;
+        --slate-soft: #edf3f2;
+        --shadow: 0 22px 60px rgba(17, 30, 27, 0.1);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "IBM Plex Sans", "Helvetica Neue", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at top left, rgba(255, 250, 237, 0.95), transparent 32%),
+          radial-gradient(circle at top right, rgba(195, 225, 212, 0.4), transparent 26%),
+          linear-gradient(140deg, var(--bg), var(--bg-accent));
+      }
+      main {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 28px 20px 72px;
+      }
+      .shell {
+        display: grid;
+        gap: 20px;
+      }
+      .panel,
+      .hero {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(16px);
+      }
+      .hero {
+        padding: 28px;
+        position: relative;
+        overflow: hidden;
+      }
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: auto -90px -110px auto;
+        width: 320px;
+        height: 320px;
+        border-radius: 999px;
+        background: radial-gradient(circle, rgba(31, 122, 98, 0.18), transparent 70%);
+        pointer-events: none;
+      }
+      .hero-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 20px;
+      }
+      .hero-copy {
+        max-width: 760px;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.68);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.84rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .hero h1 {
+        margin: 16px 0 10px;
+        font-size: clamp(2.3rem, 4vw, 3.3rem);
+        line-height: 0.96;
+      }
+      .hero p {
+        margin: 0;
+        max-width: 680px;
+        line-height: 1.65;
+        color: var(--muted);
+      }
+      .summary-rail {
+        display: grid;
+        justify-items: end;
+        gap: 10px;
+        min-width: 220px;
+      }
+      .hero-metrics {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+        margin-top: 22px;
+      }
+      .hero-metric {
+        background: rgba(255, 255, 255, 0.74);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 16px 18px;
+      }
+      .hero-metric span {
+        display: block;
+        font-size: 0.82rem;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .hero-metric strong {
+        display: block;
+        font-size: 1.35rem;
+      }
+      .panel {
+        padding: 22px;
+      }
+      .overview {
+        display: grid;
+        gap: 18px;
+      }
+      .section-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+      }
+      .section-header h2,
+      .section-header h3 {
+        margin: 0;
+      }
+      .section-header p {
+        margin: 6px 0 0;
+      }
+      .overview-grid {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr;
+        gap: 18px;
+        align-items: stretch;
+      }
+      .progress-panel {
+        background: var(--panel-strong);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 18px;
+        display: grid;
+        gap: 14px;
+      }
+      .progress-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+      }
+      .progress-track {
+        position: relative;
+        height: 14px;
+        border-radius: 999px;
+        background: #dfe8e5;
+        overflow: hidden;
+      }
+      .progress-track > span {
+        display: block;
+        height: 100%;
+        width: 0;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #1f7a62, #4aa58d);
+        transition: width 180ms ease;
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .kpi {
+        background: var(--panel-strong);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 16px;
+      }
+      .kpi span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.82rem;
+        margin-bottom: 6px;
+      }
+      .kpi strong {
+        display: block;
+        font-size: 1.28rem;
+      }
+      .primary-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.42fr) minmax(300px, 0.88fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .workspace-column,
+      .sidebar-column {
+        display: grid;
+        gap: 20px;
+      }
+      .editor-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+        gap: 18px;
+      }
+      textarea,
+      input[type="text"],
+      select {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.88);
+        color: var(--ink);
+        font: inherit;
+      }
+      textarea,
+      input[type="text"] {
+        padding: 12px 14px;
+      }
+      textarea {
+        min-height: 340px;
+        resize: vertical;
+        line-height: 1.55;
+      }
+      select {
+        padding: 10px 12px;
+      }
+      .label-stack {
+        display: grid;
+        gap: 7px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      .controls.compact {
+        margin-top: 14px;
+      }
+      .action-stack {
+        display: grid;
+        gap: 14px;
+      }
+      .action-group {
+        display: grid;
+        gap: 10px;
+      }
+      button {
+        border: 0;
+        border-radius: 999px;
+        background: var(--green);
+        color: white;
+        padding: 12px 18px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 120ms ease, opacity 120ms ease, background 120ms ease;
+      }
+      button:hover:not(:disabled) {
+        transform: translateY(-1px);
+      }
+      button:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+      button.secondary {
+        background: var(--slate-soft);
+        color: var(--ink);
+      }
+      button.danger {
+        background: #f3d8d4;
+        color: #7f251d;
+      }
+      button.small {
+        padding: 10px 14px;
+      }
+      .meta-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.68);
+      }
+      .status-chip,
+      .state-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border-radius: 999px;
+        padding: 8px 12px;
+        font-size: 0.84rem;
+        font-weight: 600;
+        white-space: nowrap;
+        border: 1px solid transparent;
+      }
+      .tone-running {
+        background: var(--blue-soft);
+        color: var(--blue);
+        border-color: rgba(45, 101, 159, 0.18);
+      }
+      .tone-completed {
+        background: var(--green-soft);
+        color: var(--green);
+        border-color: rgba(31, 122, 98, 0.18);
+      }
+      .tone-attention,
+      .tone-failed {
+        background: var(--amber-soft);
+        color: var(--amber);
+        border-color: rgba(139, 90, 18, 0.2);
+      }
+      .tone-canceled {
+        background: #f2ece7;
+        color: #7a5848;
+        border-color: rgba(122, 88, 72, 0.14);
+      }
+      .tone-empty,
+      .tone-idle,
+      .tone-neutral,
+      .tone-queued {
+        background: var(--slate-soft);
+        color: var(--slate);
+        border-color: rgba(70, 96, 92, 0.14);
+      }
+      .tone-error {
+        background: var(--red-soft);
+        color: var(--red);
+        border-color: rgba(163, 63, 52, 0.15);
+      }
+      .notice {
+        display: none;
+        margin-top: 6px;
+        padding: 13px 14px;
+        border-radius: 16px;
+        border: 1px solid rgba(163, 63, 52, 0.18);
+        background: var(--red-soft);
+        color: var(--red);
+      }
+      .jobs-list,
+      .worker-table,
+      .task-board {
+        display: grid;
+        gap: 12px;
+      }
+      .scroll-panel {
+        max-height: 520px;
+        overflow: auto;
+        padding-right: 4px;
+      }
+      .job-card {
+        width: 100%;
+        text-align: left;
+        background: var(--panel-strong);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 14px;
+        display: grid;
+        gap: 12px;
+      }
+      .job-card.active {
+        border-color: rgba(31, 122, 98, 0.48);
+        background: #edf7f2;
+      }
+      .job-card-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      .job-card h3 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      .job-card-progress {
+        height: 8px;
+        border-radius: 999px;
+        background: #dfe8e5;
+        overflow: hidden;
+      }
+      .job-card-progress > span {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, #1f7a62, #4aa58d);
+      }
+      .job-meta,
+      .micro,
+      .muted {
+        color: var(--muted);
+      }
+      .job-meta,
+      .micro {
+        font-size: 0.82rem;
+      }
+      .worker-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin: 8px 0 14px;
+      }
+      .mini-stat {
+        background: var(--panel-strong);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+      }
+      .mini-stat strong {
+        display: block;
+        font-size: 1.24rem;
+        margin-top: 4px;
+      }
+      .worker-row {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--panel-strong);
+        padding: 14px;
+        display: grid;
+        gap: 10px;
+      }
+      .worker-row-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+      }
+      .worker-row-main {
+        display: grid;
+        gap: 4px;
+      }
+      .mono {
+        font-family: "IBM Plex Mono", monospace;
+      }
+      .task-board {
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      }
+      .task-pill {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--panel-strong);
+        padding: 14px;
+        display: grid;
+        gap: 10px;
+      }
+      .task-pill header {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: flex-start;
+      }
+      .task-pill h3 {
+        margin: 0;
+        font-size: 0.98rem;
+      }
+      .bars {
+        display: grid;
+        gap: 12px;
+      }
+      .bar-row {
+        display: grid;
+        grid-template-columns: minmax(90px, 140px) 1fr 52px;
+        gap: 10px;
+        align-items: center;
+      }
+      .bar {
+        height: 10px;
+        background: #dfe8e5;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .bar > span {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, #1f7a62, #4aa58d);
+      }
+      details.settings-panel,
+      details.details-panel {
+        border-radius: 20px;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.62);
+      }
+      details.settings-panel {
+        margin-top: 18px;
+      }
+      details summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 14px 18px;
+        font-weight: 600;
+      }
+      details summary::-webkit-details-marker {
+        display: none;
+      }
+      .settings-grid,
+      .details-grid {
+        padding: 0 18px 18px;
+        display: grid;
+        gap: 16px;
+      }
+      .details-grid {
+        grid-template-columns: minmax(0, 1.1fr) minmax(260px, 0.9fr);
+      }
+      pre {
+        margin: 0;
+        min-height: 260px;
+        overflow: auto;
+        border-radius: 18px;
+        padding: 16px;
+        background: #101715;
+        color: #d4eee2;
+        font-size: 0.85rem;
+      }
+      img.arch {
+        width: 100%;
+        border-radius: 18px;
+        border: 1px solid var(--line);
+        background: white;
+      }
+      .checkbox-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      .empty-state {
+        border: 1px dashed var(--line-strong);
+        border-radius: 18px;
+        padding: 18px;
+        color: var(--muted);
+        background: rgba(255, 255, 255, 0.5);
+      }
+      .inline-note {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.55;
+      }
+      .form-split {
+        display: grid;
+        gap: 14px;
+      }
+      @media (max-width: 1120px) {
+        .primary-grid,
+        .overview-grid,
+        .editor-grid,
+        .details-grid {
+          grid-template-columns: 1fr;
+        }
+        .hero-metrics {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 760px) {
+        main {
+          padding: 18px 14px 44px;
+        }
+        .hero,
+        .panel {
+          border-radius: 20px;
+        }
+        .hero-top,
+        .section-header,
+        .meta-row,
+        .progress-row {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        .summary-rail {
+          justify-items: start;
+          min-width: 0;
+        }
+        .kpis {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="shell">
+        <section class="hero">
+          <div class="hero-top">
+            <div class="hero-copy">
+              <div class="eyebrow">Native control plane + browser workers</div>
+              <h1>Swarm Compute</h1>
+              <p>
+                Run browser-executable Go/WASM workers against a server-owned
+                corpus, watch chunk progress live, and export a clean result
+                package when the batch settles.
+              </p>
+            </div>
+            <div class="summary-rail">
+              <div class="status-chip tone-neutral" id="stream-state">Live sync offline</div>
+              <div class="state-badge tone-idle" id="hero-state">Idle</div>
+            </div>
+          </div>
+          <div class="hero-metrics">
+            <div class="hero-metric">
+              <span>Execution mode</span>
+              <strong>Go master + browser workers</strong>
+            </div>
+            <div class="hero-metric">
+              <span>Best for</span>
+              <strong>Chunked document analysis</strong>
+            </div>
+            <div class="hero-metric">
+              <span>Operator posture</span>
+              <strong>Observe live, intervene only when needed</strong>
+            </div>
+          </div>
+          <details class="settings-panel">
+            <summary>Connection settings</summary>
+            <div class="settings-grid">
+              <label class="label-stack">
+                <span class="micro">API key (only needed when server auth is enabled)</span>
+                <input id="api-key" type="text" placeholder="SWARM_COMPUTE_API_KEY" />
+              </label>
+              <div class="controls">
+                <button class="secondary" id="save-api-key">Apply key</button>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel overview">
+          <div class="section-header">
+            <div>
+              <h2>Batch Overview</h2>
+              <p class="muted" id="selected-job-label">Select or create a job to begin.</p>
+            </div>
+            <div class="state-badge tone-idle" id="overview-state">Idle</div>
+          </div>
+          <div class="overview-grid">
+            <div class="progress-panel">
+              <div class="progress-row">
+                <strong>Completion</strong>
+                <span class="mono" id="progress-value">0%</span>
+              </div>
+              <div class="progress-track">
+                <span id="progress-fill"></span>
+              </div>
+              <p class="inline-note" id="worker-label">
+                Choose a job, tune the chunk size, then start a browser batch.
+              </p>
+              <div class="notice" id="error-banner"></div>
+            </div>
+            <div class="kpis">
+              <div class="kpi">
+                <span>Chunks</span>
+                <strong id="kpi-chunks">0 / 0</strong>
+              </div>
+              <div class="kpi">
+                <span>Chunk size</span>
+                <strong id="kpi-chunk-size">0</strong>
+              </div>
+              <div class="kpi">
+                <span>Browser workers</span>
+                <strong id="kpi-workers">0</strong>
+              </div>
+              <div class="kpi">
+                <span>Failures</span>
+                <strong id="kpi-failed">0</strong>
+              </div>
+              <div class="kpi">
+                <span>Lines processed</span>
+                <strong id="kpi-lines">0 / 0</strong>
+              </div>
+              <div class="kpi">
+                <span>Corpus chars</span>
+                <strong id="kpi-chars">0</strong>
+              </div>
+              <div class="kpi">
+                <span>State</span>
+                <strong id="kpi-finished">Idle</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="primary-grid">
+          <div class="workspace-column">
+            <article class="panel">
+              <div class="section-header">
+                <div>
+                  <h2>Corpus Workspace</h2>
+                  <p class="muted">
+                    Edit the corpus source, rebuild the selected job only when
+                    you intend to reset its chunk graph, then run a new batch.
+                  </p>
+                </div>
+                <label class="pill" for="worker-count">
+                  Workers per run
+                  <select id="worker-count">
+                    <option value="1">1 worker</option>
+                    <option value="2" selected>2 workers</option>
+                    <option value="3">3 workers</option>
+                    <option value="4">4 workers</option>
+                  </select>
+                </label>
+              </div>
+              <div class="editor-grid">
+                <div class="form-split">
+                  <label class="label-stack" for="job-name">
+                    <span>Job name</span>
+                    <input id="job-name" type="text" placeholder="Document analysis job name" />
+                  </label>
+                  <label class="label-stack" for="corpus-input">
+                    <span>Corpus source</span>
+                    <textarea id="corpus-input"></textarea>
+                  </label>
+                </div>
+                <div class="action-stack">
+                  <div class="action-group">
+                    <h3>Build</h3>
+                    <label class="label-stack" for="chunk-size">
+                      <span>Chunk size (lines)</span>
+                      <select id="chunk-size">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3" selected>3</option>
+                        <option value="4">4</option>
+                        <option value="5">5</option>
+                      </select>
+                    </label>
+                    <div class="controls">
+                      <button id="create-job">Create job</button>
+                      <button class="secondary" id="apply-config">Rebuild current job</button>
+                    </div>
+                  </div>
+                  <div class="action-group">
+                    <h3>Run</h3>
+                    <div class="controls">
+                      <button id="start">Start batch</button>
+                      <button class="secondary" id="reset">Reset progress</button>
+                      <button class="secondary" id="download-results">Download report</button>
+                    </div>
+                  </div>
+                  <div class="action-group">
+                    <h3>Recovery</h3>
+                    <div class="controls">
+                      <button class="secondary" id="retry-failed">Retry failed chunks</button>
+                      <button class="secondary" id="cancel-job">Cancel unsettled chunks</button>
+                      <button class="danger" id="delete-job">Delete job</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="section-header">
+                <div>
+                  <h2>Chunk Board</h2>
+                  <p class="muted">
+                    Each tile represents a chunk. It shows current state,
+                    assigned worker, and retry pressure at a glance.
+                  </p>
+                </div>
+                <div class="micro mono" id="task-summary">0 chunks</div>
+              </div>
+              <div class="task-board" id="task-board"></div>
+            </article>
+
+            <article class="panel">
+              <div class="section-header">
+                <div>
+                  <h2>Top Words</h2>
+                  <p class="muted">Aggregated across every completed chunk.</p>
+                </div>
+              </div>
+              <div class="bars" id="top-words"></div>
+            </article>
+
+            <details class="panel details-panel">
+              <summary>Diagnostics and architecture</summary>
+              <div class="details-grid">
+                <div>
+                  <h3>Runtime snapshot</h3>
+                  <pre id="status">waiting for worker startup...</pre>
+                </div>
+                <div>
+                  <h3>System map</h3>
+                  <img class="arch" src="/architecture.svg" alt="Architecture diagram" />
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <aside class="sidebar-column">
+            <article class="panel">
+              <div class="section-header">
+                <div>
+                  <h2>Job Queue</h2>
+                  <p class="muted">Newest jobs first. Switch views without stopping a run.</p>
+                </div>
+                <button class="secondary small" id="refresh-jobs">Refresh</button>
+              </div>
+              <div class="controls compact">
+                <button id="new-job">Draft job</button>
+              </div>
+              <div class="jobs-list scroll-panel" id="jobs-list"></div>
+            </article>
+
+            <article class="panel">
+              <div class="section-header">
+                <div>
+                  <h2>Worker Fleet</h2>
+                  <p class="muted">Default view focuses on live capacity.</p>
+                </div>
+                <label class="checkbox-row">
+                  <input id="show-offline-workers" type="checkbox" />
+                  Show offline
+                </label>
+              </div>
+              <div class="worker-stats">
+                <div class="mini-stat">
+                  Online
+                  <strong id="workers-online">0</strong>
+                </div>
+                <div class="mini-stat">
+                  Busy
+                  <strong id="workers-busy">0</strong>
+                </div>
+                <div class="mini-stat">
+                  Offline
+                  <strong id="workers-offline">0</strong>
+                </div>
+              </div>
+              <div class="worker-table scroll-panel" id="workers-list"></div>
+            </article>
+          </aside>
+        </section>
+      </div>
+
+      <script src="/dist/wasm_exec.js"></script>
+      <script type="module" src="/app.js"></script>
+    </main>
+  </body>
+</html>
