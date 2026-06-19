@@ -95,14 +95,17 @@ type resultPayload struct {
 }
 
 type appConfig struct {
-	ListenAddr      string
-	StatePath       string
-	APIKey          string
-	AllowOrigin     string
-	WorkerTTL       time.Duration
-	TaskLease       time.Duration
-	WorkerRetention time.Duration
-	MaxAttempts     int
+	ListenAddr          string
+	StatePath           string
+	APIKey              string
+	AllowOrigin         string
+	Broker              string
+	RabbitMQURL         string
+	RabbitMQQueuePrefix string
+	WorkerTTL           time.Duration
+	TaskLease           time.Duration
+	WorkerRetention     time.Duration
+	MaxAttempts         int
 }
 
 func applyRuntimeConfig(cfg appConfig) {
@@ -118,26 +121,31 @@ type jobManager struct {
 	jobs     map[string]*jobRecord
 	jobOrder []string
 	workers  map[string]*workerRecord
+	broker   taskBroker
 }
 
-func newJobManager(state string) *jobManager {
+func newJobManager(state string, broker taskBroker) *jobManager {
 	return &jobManager{
 		state:   state,
 		jobs:    make(map[string]*jobRecord),
 		workers: make(map[string]*workerRecord),
+		broker:  broker,
 	}
 }
 
 func loadConfig() appConfig {
 	cfg := appConfig{
-		ListenAddr:      strings.TrimSpace(os.Getenv("SWARM_COMPUTE_ADDR")),
-		StatePath:       strings.TrimSpace(os.Getenv("SWARM_COMPUTE_STATE_PATH")),
-		APIKey:          strings.TrimSpace(os.Getenv("SWARM_COMPUTE_API_KEY")),
-		AllowOrigin:     strings.TrimSpace(os.Getenv("SWARM_COMPUTE_ALLOW_ORIGIN")),
-		WorkerTTL:       durationFromEnv("SWARM_COMPUTE_WORKER_TTL", defaultWorkerTTL),
-		TaskLease:       durationFromEnv("SWARM_COMPUTE_TASK_LEASE", defaultTaskLease),
-		WorkerRetention: durationFromEnv("SWARM_COMPUTE_WORKER_RETENTION", defaultWorkerRetention),
-		MaxAttempts:     intFromEnv("SWARM_COMPUTE_MAX_ATTEMPTS", defaultMaxAttempts),
+		ListenAddr:          strings.TrimSpace(os.Getenv("SWARM_COMPUTE_ADDR")),
+		StatePath:           strings.TrimSpace(os.Getenv("SWARM_COMPUTE_STATE_PATH")),
+		APIKey:              strings.TrimSpace(os.Getenv("SWARM_COMPUTE_API_KEY")),
+		AllowOrigin:         strings.TrimSpace(os.Getenv("SWARM_COMPUTE_ALLOW_ORIGIN")),
+		Broker:              strings.TrimSpace(os.Getenv("SWARM_COMPUTE_BROKER")),
+		RabbitMQURL:         strings.TrimSpace(os.Getenv("SWARM_COMPUTE_RABBITMQ_URL")),
+		RabbitMQQueuePrefix: strings.TrimSpace(os.Getenv("SWARM_COMPUTE_RABBITMQ_QUEUE_PREFIX")),
+		WorkerTTL:           durationFromEnv("SWARM_COMPUTE_WORKER_TTL", defaultWorkerTTL),
+		TaskLease:           durationFromEnv("SWARM_COMPUTE_TASK_LEASE", defaultTaskLease),
+		WorkerRetention:     durationFromEnv("SWARM_COMPUTE_WORKER_RETENTION", defaultWorkerRetention),
+		MaxAttempts:         intFromEnv("SWARM_COMPUTE_MAX_ATTEMPTS", defaultMaxAttempts),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = defaultListenAddr
@@ -147,6 +155,15 @@ func loadConfig() appConfig {
 	}
 	if cfg.AllowOrigin == "" {
 		cfg.AllowOrigin = "*"
+	}
+	if cfg.Broker == "" {
+		cfg.Broker = "memory"
+	}
+	if cfg.RabbitMQURL == "" {
+		cfg.RabbitMQURL = "amqp://guest:guest@127.0.0.1:5672/"
+	}
+	if cfg.RabbitMQQueuePrefix == "" {
+		cfg.RabbitMQQueuePrefix = "swarm_compute_tasks"
 	}
 	if cfg.WorkerRetention < cfg.WorkerTTL {
 		cfg.WorkerRetention = cfg.WorkerTTL * 2
@@ -316,6 +333,9 @@ func (m *jobManager) createJob(name, rawText string, chunkSize int) (map[string]
 	job := buildJob(name, rawText, chunkSize)
 	m.jobs[job.ID] = job
 	m.jobOrder = append(m.jobOrder, job.ID)
+	if err := m.enqueueQueuedTasksLocked(job); err != nil {
+		return nil, err
+	}
 	if err := m.saveLocked(); err != nil {
 		return nil, err
 	}
@@ -331,6 +351,9 @@ func (m *jobManager) resetJob(jobID string) (map[string]any, error) {
 		return nil, fmt.Errorf("job not found")
 	}
 	resetJobState(job)
+	if err := m.enqueueQueuedTasksLocked(job); err != nil {
+		return nil, err
+	}
 	if err := m.saveLocked(); err != nil {
 		return nil, err
 	}
@@ -382,6 +405,9 @@ func (m *jobManager) retryFailedTasks(jobID string) (map[string]any, error) {
 		task.AssignedAt = nil
 		task.Attempts = 0
 		task.UpdatedAt = now
+		if err := m.enqueueTaskLocked(job.ID, task); err != nil {
+			return nil, err
+		}
 	}
 	job.UpdatedAt = now
 	if err := m.saveLocked(); err != nil {
@@ -397,6 +423,7 @@ func resetJobState(job *jobRecord) {
 	for _, task := range job.Tasks {
 		task.Status = taskQueued
 		task.WorkerID = ""
+		task.AssignedAt = nil
 		task.Attempts = 0
 		task.WordCounts = nil
 		task.LineCount = 0
@@ -428,6 +455,9 @@ func (m *jobManager) updateJob(jobID, name, rawText string, chunkSize int) (map[
 		task.ID = fmt.Sprintf("%s-task-%03d", jobID, index)
 	}
 	m.jobs[jobID] = updated
+	if err := m.enqueueQueuedTasksLocked(updated); err != nil {
+		return nil, err
+	}
 	for i, id := range m.jobOrder {
 		if id == jobID {
 			m.jobOrder[i] = jobID
@@ -479,6 +509,10 @@ func (m *jobManager) getJob(jobID string) (map[string]any, error) {
 }
 
 func (m *jobManager) nextTask(jobID, workerID string) (map[string]any, error) {
+	if m.broker != nil && m.broker.QueueBacked() {
+		return m.nextTaskFromBroker(jobID, workerID)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.reapStaleLocked()
@@ -505,17 +539,95 @@ func (m *jobManager) nextTask(jobID, workerID string) (map[string]any, error) {
 		if err := m.saveLocked(); err != nil {
 			return nil, err
 		}
-		return map[string]any{
-			"done": false,
-			"task": map[string]any{
-				"id":         task.ID,
-				"chunkIndex": task.ChunkIndex,
-				"lines":      task.Lines,
-			},
-		}, nil
+		return nextTaskResponse(task), nil
 	}
 
 	return map[string]any{"done": true}, nil
+}
+
+func (m *jobManager) nextTaskFromBroker(jobID, workerID string) (map[string]any, error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		delivery, err := m.broker.DequeueTask(jobID, 250*time.Millisecond)
+		if err != nil {
+			return nil, err
+		}
+		if delivery == nil {
+			done, err := m.requeueIfBrokerIsEmpty(jobID, workerID)
+			if err != nil {
+				return nil, err
+			}
+			if done || time.Now().After(deadline) {
+				return map[string]any{"done": true}, nil
+			}
+			continue
+		}
+
+		response, accepted, err := m.assignBrokerTask(jobID, workerID, delivery.TaskID)
+		if err != nil {
+			_ = delivery.Nack(true)
+			return nil, err
+		}
+		if err := delivery.Ack(); err != nil {
+			return nil, err
+		}
+		if accepted {
+			return response, nil
+		}
+		if time.Now().After(deadline) {
+			return map[string]any{"done": true}, nil
+		}
+	}
+}
+
+func (m *jobManager) requeueIfBrokerIsEmpty(jobID, workerID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reapStaleLocked()
+
+	job, ok := m.jobs[jobID]
+	if !ok {
+		return true, fmt.Errorf("job not found")
+	}
+	m.ensureWorkerLocked(workerID, "browser", jobID)
+	if !hasQueuedTask(job) {
+		return true, nil
+	}
+	if err := m.enqueueQueuedTasksLocked(job); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+func (m *jobManager) assignBrokerTask(jobID, workerID, taskID string) (map[string]any, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reapStaleLocked()
+
+	job, ok := m.jobs[jobID]
+	if !ok {
+		return nil, false, fmt.Errorf("job not found")
+	}
+	m.ensureWorkerLocked(workerID, "browser", jobID)
+
+	task := findJobTask(job, taskID)
+	if task == nil || task.Status != taskQueued {
+		return nil, false, nil
+	}
+
+	now := time.Now()
+	task.Status = taskAssigned
+	task.WorkerID = workerID
+	task.Attempts++
+	task.AssignedAt = &now
+	task.UpdatedAt = now
+	job.UpdatedAt = now
+	m.workers[workerID].CurrentJobID = jobID
+	m.workers[workerID].LastSeenAt = now
+	if err := m.saveLocked(); err != nil {
+		return nil, false, err
+	}
+	return nextTaskResponse(task), true, nil
 }
 
 func (m *jobManager) submitResult(jobID string, payload resultPayload) (map[string]any, error) {
@@ -589,6 +701,9 @@ func (m *jobManager) rejectResultLocked(job *jobRecord, task *jobTask, workerID 
 	task.LineCount = 0
 	task.UpdatedAt = now
 	job.UpdatedAt = now
+	if err := m.enqueueTaskLocked(job.ID, task); err != nil {
+		return nil, err
+	}
 	if err := m.saveLocked(); err != nil {
 		return nil, err
 	}
@@ -739,6 +854,7 @@ func (m *jobManager) health() map[string]any {
 		"workerTTLSec":       int(workerTTL.Seconds()),
 		"workerRetentionSec": int(workerRetention.Seconds()),
 		"maxAttempts":        maxAttempts,
+		"broker":             m.broker.Name(),
 	}
 }
 
@@ -770,6 +886,9 @@ func (m *jobManager) reapStaleLocked() {
 				task.Status = taskFailed
 			} else {
 				task.Status = taskQueued
+				if err := m.enqueueTaskLocked(job.ID, task); err != nil {
+					log.Printf("enqueue stale task %s: %v", task.ID, err)
+				}
 			}
 			task.WorkerID = ""
 			task.AssignedAt = nil
@@ -789,6 +908,66 @@ func (m *jobManager) reapStaleLocked() {
 
 	if changed {
 		_ = m.saveLocked()
+	}
+}
+
+func (m *jobManager) enqueueQueuedTasksLocked(job *jobRecord) error {
+	for _, task := range job.Tasks {
+		if err := m.enqueueTaskLocked(job.ID, task); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *jobManager) syncQueuedTasks() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.jobOrder {
+		job, ok := m.jobs[id]
+		if !ok {
+			continue
+		}
+		if err := m.enqueueQueuedTasksLocked(job); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *jobManager) enqueueTaskLocked(jobID string, task *jobTask) error {
+	if m.broker == nil || !m.broker.QueueBacked() || task.Status != taskQueued {
+		return nil
+	}
+	return m.broker.EnqueueTask(jobID, task.ID)
+}
+
+func hasQueuedTask(job *jobRecord) bool {
+	for _, task := range job.Tasks {
+		if task.Status == taskQueued {
+			return true
+		}
+	}
+	return false
+}
+
+func findJobTask(job *jobRecord, taskID string) *jobTask {
+	for _, task := range job.Tasks {
+		if task.ID == taskID {
+			return task
+		}
+	}
+	return nil
+}
+
+func nextTaskResponse(task *jobTask) map[string]any {
+	return map[string]any{
+		"done": false,
+		"task": map[string]any{
+			"id":         task.ID,
+			"chunkIndex": task.ChunkIndex,
+			"lines":      task.Lines,
+		},
 	}
 }
 
@@ -872,13 +1051,21 @@ func detailJob(job *jobRecord) map[string]any {
 		"registeredWorkers":  workerRuns,
 		"maxAttempts":        maxAttempts,
 		"topWords":           topWords(job.Aggregated, 10),
-		"aggregated":         job.Aggregated,
+		"aggregated":         copyStringIntMap(job.Aggregated),
 		"finished":           completed == len(job.Tasks),
 		"state":              deriveJobState(job, completed, failed, canceled),
 		"tasks":              taskRows,
 		"updatedAt":          job.UpdatedAt,
 		"createdAt":          job.CreatedAt,
 	}
+}
+
+func copyStringIntMap(source map[string]int) map[string]int {
+	copy := make(map[string]int, len(source))
+	for key, value := range source {
+		copy[key] = value
+	}
+	return copy
 }
 
 func deriveJobState(job *jobRecord, completed, failed, canceled int) string {
@@ -1038,7 +1225,17 @@ func main() {
 		log.Fatalf("load input: %v", err)
 	}
 
-	manager := newJobManager(cfg.StatePath)
+	broker, err := newTaskBroker(cfg)
+	if err != nil {
+		log.Fatalf("init broker: %v", err)
+	}
+	defer func() {
+		if err := broker.Close(); err != nil {
+			log.Printf("close broker: %v", err)
+		}
+	}()
+
+	manager := newJobManager(cfg.StatePath, broker)
 	if err := manager.load(); err != nil {
 		log.Fatalf("load state: %v", err)
 	}
@@ -1046,8 +1243,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("seed default job: %v", err)
 	}
+	if err := manager.syncQueuedTasks(); err != nil {
+		log.Fatalf("sync queued tasks: %v", err)
+	}
 	log.Printf("loaded %d jobs; default job %s (%s)", len(manager.jobOrder), job.ID, job.Name)
-	log.Printf("config: addr=%s state=%s allowOrigin=%s workerTTL=%s taskLease=%s maxAttempts=%d", cfg.ListenAddr, cfg.StatePath, cfg.AllowOrigin, cfg.WorkerTTL, cfg.TaskLease, cfg.MaxAttempts)
+	log.Printf("config: addr=%s state=%s allowOrigin=%s broker=%s workerTTL=%s taskLease=%s maxAttempts=%d", cfg.ListenAddr, cfg.StatePath, cfg.AllowOrigin, broker.Name(), cfg.WorkerTTL, cfg.TaskLease, cfg.MaxAttempts)
 	if cfg.APIKey != "" {
 		log.Printf("api key auth enabled")
 	}

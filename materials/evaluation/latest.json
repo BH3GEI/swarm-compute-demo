@@ -5,14 +5,14 @@
       "workers": 4,
       "lines": 240,
       "chunks": 40,
-      "durationMs": 45,
-      "chunksPerSecond": 884.4266224618448,
+      "durationMs": 41,
+      "chunksPerSecond": 959.9001703822803,
       "passed": true,
       "detail": "40 chunks completed by 4 workers; exact aggregate verified"
     },
     {
       "scenario": "wrong_worker_rejected",
-      "durationMs": 3,
+      "durationMs": 2,
       "passed": true,
       "detail": "task status=assigned owner=owner aggregateWords=0"
     },
@@ -26,8 +26,8 @@
       "scenario": "lease_recovery",
       "durationMs": 910,
       "passed": true,
-      "detail": "recovered task=job-1781783247075538000-task-000 attempts=2 finalState=completed"
+      "detail": "recovered task=job-1781858614778507000-task-000 attempts=2 finalState=completed"
     }
   ],
-  "startedAt": "2026-06-18T11:47:27Z"
+  "startedAt": "2026-06-19T08:43:34Z"
 }

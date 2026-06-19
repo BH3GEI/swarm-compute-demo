@@ -1,5 +1,5 @@
 scenario,passed,workers,lines,chunks,duration_ms,chunks_per_second,detail
-throughput,true,4,240,40,45,884.427,40 chunks completed by 4 workers; exact aggregate verified
-wrong_worker_rejected,true,0,0,0,3,0.000,task status=assigned owner=owner aggregateWords=0
+throughput,true,4,240,40,41,959.900,40 chunks completed by 4 workers; exact aggregate verified
+wrong_worker_rejected,true,0,0,0,2,0.000,task status=assigned owner=owner aggregateWords=0
 invalid_result_requeued,true,0,0,0,3,0.000,rejected=1 finalState=completed
-lease_recovery,true,0,0,0,910,0.000,recovered task=job-1781783247075538000-task-000 attempts=2 finalState=completed
+lease_recovery,true,0,0,0,910,0.000,recovered task=job-1781858614778507000-task-000 attempts=2 finalState=completed

@@ -40,9 +40,9 @@ const kpiCharsEl = document.getElementById("kpi-chars");
 const kpiFinishedEl = document.getElementById("kpi-finished");
 const topWordsEl = document.getElementById("top-words");
 
-let processChunkFn = null;
 let running = false;
 let localWorkers = [];
+let browserRuntimes = new Map();
 let selectedJobId = null;
 let jobsCache = [];
 let workersCache = [];
@@ -51,6 +51,7 @@ let eventSource = null;
 let activeRun = null;
 let lastRenderedJob = null;
 let apiKey = localStorage.getItem("swarm-compute-api-key") || "";
+let runtimeRequestId = 0;
 
 apiKeyEl.value = apiKey;
 
@@ -539,22 +540,100 @@ function setUIAvailability() {
   startButton.textContent = running ? "Batch running..." : "Start batch";
 }
 
-async function loadWasm() {
-  if (typeof Go !== "function") {
-    throw new Error("WASM runtime is unavailable in this browser.");
+function rejectPendingRuntimeJobs(runtime, error) {
+  for (const pending of runtime.pending.values()) {
+    clearTimeout(pending.timer);
+    pending.reject(error);
   }
-  const go = new Go();
-  const response = await fetch("/dist/worker.wasm");
-  if (!response.ok) {
-    throw new Error("Failed to load the browser worker runtime.");
+  runtime.pending.clear();
+}
+
+function createBrowserRuntime(workerId) {
+  if (typeof Worker !== "function") {
+    throw new Error("Dedicated Web Workers are unavailable in this browser.");
   }
-  const source = await response.arrayBuffer();
-  const result = await WebAssembly.instantiate(source, go.importObject);
-  go.run(result.instance);
-  processChunkFn = globalThis.processChunk;
-  if (typeof processChunkFn !== "function") {
-    throw new Error("Browser worker runtime did not expose processChunk.");
+
+  const runtime = {
+    workerId,
+    worker: new Worker("/browser-worker.js"),
+    pending: new Map(),
+    ready: false,
+  };
+
+  runtime.readyPromise = new Promise((resolve, reject) => {
+    const readyTimer = setTimeout(() => {
+      reject(new Error(`Browser worker ${workerId} did not start in time.`));
+    }, 10000);
+
+    runtime.worker.addEventListener("message", (event) => {
+      const message = event.data || {};
+      if (message.type === "ready") {
+        runtime.ready = true;
+        clearTimeout(readyTimer);
+        resolve(runtime);
+        return;
+      }
+
+      if (message.type === "result") {
+        const pending = runtime.pending.get(message.id);
+        if (!pending) {
+          return;
+        }
+        clearTimeout(pending.timer);
+        runtime.pending.delete(message.id);
+        pending.resolve(message.result);
+        return;
+      }
+
+      if (message.type === "error" || message.type === "runtime-error") {
+        const error = new Error(message.error || `Browser worker ${workerId} failed.`);
+        if (message.id && runtime.pending.has(message.id)) {
+          const pending = runtime.pending.get(message.id);
+          clearTimeout(pending.timer);
+          runtime.pending.delete(message.id);
+          pending.reject(error);
+          return;
+        }
+        clearTimeout(readyTimer);
+        rejectPendingRuntimeJobs(runtime, error);
+        reject(error);
+      }
+    });
+
+    runtime.worker.addEventListener("error", (event) => {
+      const error = new Error(event.message || `Browser worker ${workerId} crashed.`);
+      clearTimeout(readyTimer);
+      rejectPendingRuntimeJobs(runtime, error);
+      reject(error);
+    });
+  });
+
+  return runtime;
+}
+
+function computeInBrowserRuntime(runtime, lines) {
+  const id = `compute-${++runtimeRequestId}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      runtime.pending.delete(id);
+      reject(new Error(`Browser worker ${runtime.workerId} timed out while computing a chunk.`));
+    }, 15000);
+
+    runtime.pending.set(id, { resolve, reject, timer });
+    runtime.worker.postMessage({
+      type: "compute",
+      id,
+      lines,
+    });
+  });
+}
+
+function disposeBrowserRuntimes() {
+  for (const runtime of browserRuntimes.values()) {
+    rejectPendingRuntimeJobs(runtime, new Error("Browser worker runtime stopped."));
+    runtime.worker.terminate();
   }
+  browserRuntimes = new Map();
 }
 
 async function fetchJobs({ autoSelectFirst = true } = {}) {
@@ -664,7 +743,11 @@ async function workLoop(workerId, jobId) {
         continue;
       }
 
-      const wasmResult = JSON.parse(processChunkFn(task.lines));
+      const runtime = browserRuntimes.get(workerId);
+      if (!runtime) {
+        throw new Error(`Browser worker runtime ${workerId} is not available.`);
+      }
+      const wasmResult = await computeInBrowserRuntime(runtime, task.lines);
       const resultResponse = await apiFetch(`/api/jobs/${jobId}/result`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -726,13 +809,9 @@ async function runBatch() {
     return;
   }
 
-  if (!processChunkFn) {
-    try {
-      await loadWasm();
-    } catch (error) {
-      showError(error.message || "Failed to start the browser worker runtime.");
-      return;
-    }
+  if (typeof Worker !== "function") {
+    showError("This browser does not support Dedicated Web Workers.");
+    return;
   }
 
   const jobId = selectedJobId;
@@ -743,11 +822,13 @@ async function runBatch() {
   running = true;
   showError("");
   localWorkers = Array.from({ length: workerCount }, (_, index) => `${batchPrefix}-w${index + 1}`);
+  browserRuntimes = new Map(localWorkers.map((workerId) => [workerId, createBrowserRuntime(workerId)]));
   activeRun = { jobId, workerIds: [...localWorkers] };
   setUIAvailability();
-  setWorkerNote(`Preparing ${workerCount} browser workers for ${jobName}.`);
+  setWorkerNote(`Preparing ${workerCount} browser Web Workers for ${jobName}.`);
 
   try {
+    await Promise.all([...browserRuntimes.values()].map((runtime) => runtime.readyPromise));
     await Promise.all(
       localWorkers.map((workerId) =>
         fetchJSON(
@@ -767,7 +848,7 @@ async function runBatch() {
     if (selectedJobId === jobId) {
       renderStatus(startingStatus);
     }
-    setWorkerNote(`Running ${workerCount} browser workers on ${jobName}. You can browse other jobs while this batch completes.`);
+    setWorkerNote(`Running ${workerCount} browser Web Workers on ${jobName}. You can browse other jobs while this batch completes.`);
 
     await Promise.all(localWorkers.map((workerId) => workLoop(workerId, jobId)));
 
@@ -786,6 +867,7 @@ async function runBatch() {
     running = false;
     activeRun = null;
     localWorkers = [];
+    disposeBrowserRuntimes();
     setUIAvailability();
     if (!selectedJobId) {
       renderDraftState();

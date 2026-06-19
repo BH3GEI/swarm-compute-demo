@@ -2,13 +2,63 @@ package main
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
 
 func newTestManager(t *testing.T) *jobManager {
 	t.Helper()
-	return newJobManager(filepath.Join(t.TempDir(), "state.json"))
+	return newJobManager(filepath.Join(t.TempDir(), "state.json"), memoryTaskBroker{})
+}
+
+type fakeQueueBroker struct {
+	mu     sync.Mutex
+	queues map[string][]string
+}
+
+func newFakeQueueBroker() *fakeQueueBroker {
+	return &fakeQueueBroker{queues: make(map[string][]string)}
+}
+
+func (b *fakeQueueBroker) Name() string { return "fake-rabbitmq" }
+
+func (b *fakeQueueBroker) QueueBacked() bool { return true }
+
+func (b *fakeQueueBroker) EnqueueTask(jobID, taskID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.queues[jobID] = append(b.queues[jobID], taskID)
+	return nil
+}
+
+func (b *fakeQueueBroker) DequeueTask(jobID string, _ time.Duration) (*queuedTaskDelivery, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	queue := b.queues[jobID]
+	if len(queue) == 0 {
+		return nil, nil
+	}
+	taskID := queue[0]
+	b.queues[jobID] = queue[1:]
+	return &queuedTaskDelivery{
+		queuedTaskRef: queuedTaskRef{JobID: jobID, TaskID: taskID},
+		ack:           func() error { return nil },
+		nack: func(requeue bool) error {
+			if requeue {
+				_ = b.EnqueueTask(jobID, taskID)
+			}
+			return nil
+		},
+	}, nil
+}
+
+func (b *fakeQueueBroker) Close() error { return nil }
+
+func (b *fakeQueueBroker) queuedCount(jobID string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.queues[jobID])
 }
 
 func createTestJob(t *testing.T, manager *jobManager, name, raw string, chunkSize int) string {
@@ -124,6 +174,59 @@ func TestSubmitResultIgnoresWrongWorker(t *testing.T) {
 	}
 	if manager.workers["w2"].TasksDone != 0 {
 		t.Fatalf("expected w2 tasksDone to stay 0, got %d", manager.workers["w2"].TasksDone)
+	}
+}
+
+func TestQueueBackedBrokerAssignsQueuedTask(t *testing.T) {
+	broker := newFakeQueueBroker()
+	manager := newJobManager(filepath.Join(t.TempDir(), "state.json"), broker)
+	jobID := createTestJob(t, manager, "queue-backed", "a\nb\nc", 1)
+	if got := broker.queuedCount(jobID); got != 3 {
+		t.Fatalf("expected 3 queued broker tasks, got %d", got)
+	}
+
+	next, err := manager.nextTask(jobID, "browser-worker")
+	if err != nil {
+		t.Fatalf("nextTask: %v", err)
+	}
+	task := next["task"].(map[string]any)
+	taskID := task["id"].(string)
+	got := findTask(t, manager, jobID, taskID)
+	if got.Status != taskAssigned {
+		t.Fatalf("expected task to be assigned through broker, got %s", got.Status)
+	}
+	if got.WorkerID != "browser-worker" {
+		t.Fatalf("expected task owner browser-worker, got %s", got.WorkerID)
+	}
+}
+
+func TestQueueBackedBrokerRequeuesInvalidResult(t *testing.T) {
+	broker := newFakeQueueBroker()
+	manager := newJobManager(filepath.Join(t.TempDir(), "state.json"), broker)
+	jobID := createTestJob(t, manager, "queue-invalid", "alpha beta", 1)
+
+	next, err := manager.nextTask(jobID, "validator")
+	if err != nil {
+		t.Fatalf("nextTask: %v", err)
+	}
+	task := next["task"].(map[string]any)
+	taskID := task["id"].(string)
+	if _, err := manager.submitResult(jobID, resultPayload{
+		TaskID:     taskID,
+		ChunkID:    task["chunkIndex"].(int),
+		WorkerID:   "validator",
+		WordCounts: map[string]int{"wrong": 9},
+		LineCount:  1,
+	}); err != nil {
+		t.Fatalf("submit invalid result: %v", err)
+	}
+
+	got := findTask(t, manager, jobID, taskID)
+	if got.Status != taskQueued {
+		t.Fatalf("expected invalid result to requeue task, got %s", got.Status)
+	}
+	if broker.queuedCount(jobID) == 0 {
+		t.Fatalf("expected invalid result to enqueue the task again")
 	}
 }
 
